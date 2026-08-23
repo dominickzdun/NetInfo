@@ -8,14 +8,57 @@ import pyfiglet
 import platform
 import subprocess
 import sys
+import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import socket
 import time
 import errno
+import requests
+import ipaddress
+import datetime
 
 
 ascii_banner = pyfiglet.figlet_format("NetInfo")
 print(ascii_banner)
+
+
+def resolve_target(target):
+
+    try:
+        ipaddress.ip_address(target)
+        return target, target
+    except ValueError:
+        pass
+
+    try:
+        ip = socket.gethostbyname(target)
+        return target, ip
+    except socket.gaierror:
+        print(f"[!] Could not resolve hostname: {target}")
+        sys.exit(1)
+
+
+def batch_ip_lookup(ip_list):
+
+    url = "http://ip-api.com/batch"
+
+    payload = ip_list
+
+    response = requests.post(url, json=payload, timeout=1.0)
+
+    response.raise_for_status()
+
+    results = response.json()
+
+    for result in results:
+        if result.get("status") == "success":
+            print(f"{result['query']} - {result['country']} ({result['isp']})")
+            print(f"  City: {result['city']}, Region: {result['regionName']}")
+            print(f"  Timezone: {result['timezone']}")
+        else:
+            print(f"{result.get('query', 'unknown')} - Failed: {result.get('message')}")
+
+    return results
 
 
 def parse_args():
@@ -38,6 +81,8 @@ def parse_args():
     parser.add_argument(
         "-g", "--grab", action="store_true", help="Grab service banners"
     )
+    parser.add_argument("--json", action="store_true", help="Export findings to json")
+
     # parser.add_argument("-v", "--verbose", action="count", default=0,
     #                    help="Increase verbosity (-v, -vv)")
     return parser.parse_args()
@@ -123,19 +168,21 @@ if __name__ == "__main__":
     port_list = parse_ports(args.ports)
     total_ports = len(port_list)
 
+    original, target = resolve_target(args.target)
+    print(target)
     # see if host responds to ICMP packet
-    if not ping(args.target):
+    if not ping(target):
         print("[!] ICMP ping failed; continuing with TCP scan...")
 
     try:
         start = time.time()
         open_ports = []
 
+        ip_lookup = batch_ip_lookup([target])
+
         with ThreadPoolExecutor(max_workers=args.threads) as executor:
             future_to_port = {
-                executor.submit(
-                    scan_port, args.target, port, args.timeout, args.grab
-                ): port
+                executor.submit(scan_port, target, port, args.timeout, args.grab): port
                 for port in port_list
             }
             for future in as_completed(future_to_port):
@@ -154,6 +201,18 @@ if __name__ == "__main__":
 
         print(f"\n[✓] Scan complete: {len(open_ports)} open ports found")
         print(f"Took: {round(length, 2)} seconds")
+
+        # export file here
+        if args.json:
+            data = {
+                "target": args.target,
+                "actual_ip": target,
+                "ip_lookup": ip_lookup,
+                "open_ports": open_ports,
+            }
+
+            with open(f"{datetime.datetime.now()}.json", "w") as f:
+                json.dump(data, f)
 
     except KeyboardInterrupt:
         print("\n[!] Scanning interrupted by user")
