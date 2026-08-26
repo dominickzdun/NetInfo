@@ -49,15 +49,6 @@ def batch_ip_lookup(ip_list):
     response.raise_for_status()
 
     results = response.json()
-
-    for result in results:
-        if result.get("status") == "success":
-            print(f"{result['query']} - {result['country']} ({result['isp']})")
-            print(f"  City: {result['city']}, Region: {result['regionName']}")
-            print(f"  Timezone: {result['timezone']}")
-        else:
-            print(f"{result.get('query', 'unknown')} - Failed: {result.get('message')}")
-
     return results
 
 
@@ -119,6 +110,47 @@ def ping(host):
     return response == 0
 
 
+def build_box_lines(msg, indent=1, width=None, title=None):
+    """Return a list of box lines (strings without trailing newline)."""
+    lines = msg.split("\n")
+    space = " " * indent
+
+    # Determine the effective width
+    if width is None:
+        content_width = max(map(len, lines))
+        title_width = len(title) if title else 0
+        width = max(content_width, title_width)
+
+    result = []
+    result.append(f"╔{'═' * (width + indent * 2)}╗")
+    if title:
+        result.append(f"║{space}{title:<{width}}{space}║")
+        result.append(f"║{space}{'-' * width}{space}║")  # Dashes span full width now
+    result.extend(f"║{space}{line:<{width}}{space}║" for line in lines)
+    result.append(f"╚{'═' * (width + indent * 2)}╝")
+    return result
+
+
+def print_boxes_side_by_side(*messages, indent=1, gap=2, titles=None):
+    """Print multiple message boxes horizontally next to each other with optional titles."""
+    boxes = []
+    for i, msg in enumerate(messages):
+        title = titles[i] if titles and i < len(titles) else None
+        boxes.append(build_box_lines(msg, indent=indent, title=title))
+
+    max_height = max(len(b) for b in boxes)
+    separator = " " * gap
+    for i in range(max_height):
+        row_parts = []
+        for b in boxes:
+            if i < len(b):
+                row_parts.append(b[i])
+            else:
+                # Pad with spaces matching the box's width
+                row_parts.append(" " * len(b[0]))
+        print(separator.join(row_parts))
+
+
 def scan_port(target, port, timeout, grab=False):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
@@ -162,27 +194,24 @@ def scan_port(target, port, timeout, grab=False):
 if __name__ == "__main__":
     args = parse_args()
 
-    print(f"Target: {args.target}")
-    print(f"Ports: {args.ports}")
-
-    port_list = parse_ports(args.ports)
-    total_ports = len(port_list)
-
-    original, target = resolve_target(args.target)
-    print(target)
+    original, actual_ip = resolve_target(args.target)
     # see if host responds to ICMP packet
-    if not ping(target):
+    if not ping(actual_ip):
         print("[!] ICMP ping failed; continuing with TCP scan...")
 
     try:
         start = time.time()
         open_ports = []
 
-        ip_lookup = batch_ip_lookup([target])
+        port_list = parse_ports(args.ports)
+        total_ports = len(port_list)
+        ip_lookup = batch_ip_lookup([actual_ip])[0]
 
         with ThreadPoolExecutor(max_workers=args.threads) as executor:
             future_to_port = {
-                executor.submit(scan_port, target, port, args.timeout, args.grab): port
+                executor.submit(
+                    scan_port, actual_ip, port, args.timeout, args.grab
+                ): port
                 for port in port_list
             }
             for future in as_completed(future_to_port):
@@ -190,15 +219,48 @@ if __name__ == "__main__":
 
                 if status == "OPEN":
                     if banner:
-                        print(f"[+] {port}/tcp - OPEN - {banner}")
-                    else:
-                        print(f"[+] {port}/tcp - OPEN")
+                        max_banner_width = 60
+                        banner_short = (
+                            banner[:max_banner_width] + "..."
+                            if len(banner) > max_banner_width
+                            else banner
+                        )
+                        print_boxes_side_by_side(
+                            f"{port}/tcp",
+                            "OPEN",
+                            banner_short,
+                            titles=["Port", "Status", "Banner"],
+                        )
 
-                    open_ports.append(port)
+                    else:
+                        print_boxes_side_by_side(
+                            f"{port}/tcp",
+                            "OPEN",
+                            titles=["Port", "Status"],
+                        )
+
+                    open_ports.append([port, status, banner])
 
         end = time.time()
         length = end - start
 
+        print_boxes_side_by_side(
+            args.target,
+            args.ports,
+            actual_ip,
+            titles=[
+                "Target",
+                "Ports",
+                "Actual IP",
+            ],
+        )
+        print()
+        print_boxes_side_by_side(
+            ip_lookup["country"],
+            ip_lookup["region"],
+            ip_lookup["city"],
+            titles=["Country", "Region", "City"],
+        )
         print(f"\n[✓] Scan complete: {len(open_ports)} open ports found")
         print(f"Took: {round(length, 2)} seconds")
 
@@ -206,12 +268,13 @@ if __name__ == "__main__":
         if args.json:
             data = {
                 "target": args.target,
-                "actual_ip": target,
+                "actual_ip": actual_ip,
                 "ip_lookup": ip_lookup,
                 "open_ports": open_ports,
             }
 
-            with open(f"{datetime.datetime.now()}.json", "w") as f:
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            with open(f"netscan_{args.target}_{timestamp}.json", "w") as f:
                 json.dump(data, f)
 
     except KeyboardInterrupt:

@@ -1,0 +1,163 @@
+{
+  "target": "192.168.122.140",
+  "actual_ip": "192.168.122.140",
+  "ip_lookup": [
+    {
+      "status": "fail",
+      "message": "private range",
+      "query": "192.168.122.140"
+    }
+  ],
+  "open_ports": [
+    [
+      6697,
+      "OPEN",
+      ":irc.Metasploitable.LAN NOTICE AUTH :*** Looking up your hostname...\r\n:irc.Metasploitable.LAN NOTICE AUTH :*** Couldn't resolve your hostname; using your IP address instead"
+    ],
+    [
+      6667,
+      "OPEN",
+      ":irc.Metasploitable.LAN NOTICE AUTH :*** Looking up your hostname...\r\n:irc.Metasploitable.LAN NOTICE AUTH :*** Couldn't resolve your hostname; using your IP address instead"
+    ],
+    [
+      22,
+      "OPEN",
+      "SSH-2.0-OpenSSH_4.7p1 Debian-8ubuntu1"
+    ],
+    [
+      5900,
+      "OPEN",
+      "RFB 003.003"
+    ],
+    [
+      25,
+      "OPEN",
+      "220 metasploitable.localdomain ESMTP Postfix (Ubuntu)"
+    ],
+    [
+      23,
+      "OPEN",
+      "\u0018 #'"
+    ],
+    [
+      514,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      512,
+      "OPEN",
+      "\u0001Where are you?"
+    ],
+    [
+      21,
+      "OPEN",
+      "220 (vsFTPd 2.3.4)"
+    ],
+    [
+      2121,
+      "OPEN",
+      "220 ProFTPD 1.3.1 Server (Debian) [::ffff:192.168.122.140]"
+    ],
+    [
+      3306,
+      "OPEN",
+      ">\u0000\u0000\u0000\n5.0.51a-3ubuntu5\u0000\t\u0000\u0000\u0000hu3;pA5%\u0000,\b\u0002\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000YrS'dDib1lO$\u0000"
+    ],
+    [
+      1524,
+      "OPEN",
+      "root@metasploitable:/#"
+    ],
+    [
+      53,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      80,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      111,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      139,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      445,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      513,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      1099,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      2049,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      3632,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      5432,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      6000,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      8180,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      8009,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      8787,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      37771,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      41165,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      43519,
+      "OPEN",
+      "(no response)"
+    ],
+    [
+      58086,
+      "OPEN",
+      "(no response)"
+    ]
+  ]
+}
