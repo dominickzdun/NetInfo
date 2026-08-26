@@ -16,10 +16,48 @@ import errno
 import requests
 import ipaddress
 import datetime
+import shutil
 
 
-ascii_banner = pyfiglet.figlet_format("NetInfo")
-print(ascii_banner)
+def build_box_lines(msg, indent=1, width=None, title=None):
+    lines = msg.split("\n")
+    space = " " * indent
+
+    if width is None:
+        content_width = max(map(len, lines))
+        title_width = len(title) if title else 0
+        width = max(content_width, title_width)
+
+    result = []
+    result.append(f"╔{'═' * (width + indent * 2)}╗")
+    if title:
+        result.append(f"║{space}{title:<{width}}{space}║")
+        result.append(f"║{space}{'-' * width}{space}║")
+    result.extend(f"║{space}{line:<{width}}{space}║" for line in lines)
+    result.append(f"╚{'═' * (width + indent * 2)}╝")
+    return result
+
+
+def print_boxes_side_by_side(*messages, indent=1, gap=2, titles=None):
+    boxes = []
+    for i, msg in enumerate(messages):
+        title = titles[i] if titles and i < len(titles) else None
+        boxes.append(build_box_lines(msg, indent=indent, title=title))
+
+    max_height = max(len(b) for b in boxes)
+    separator = " " * gap
+    for i in range(max_height):
+        row_parts = []
+        for b in boxes:
+            if i < len(b):
+                row_parts.append(b[i])
+            else:
+                row_parts.append(" " * len(b[0]))
+        print(separator.join(row_parts))
+
+
+ascii_banner = pyfiglet.figlet_format("ScanBoxes")
+print_boxes_side_by_side(ascii_banner)
 
 
 def resolve_target(target):
@@ -56,7 +94,6 @@ def parse_args():
     parser = argparse.ArgumentParser(
         prog="NetInfo",
         description="Advanced port scanner with service detection",
-        epilog="Example: %(prog)s -p 1-1000 --mode stealth 192.168.1.1",
     )
 
     parser.add_argument("target", help="Target IP, hostname, or CIDR range")
@@ -110,47 +147,6 @@ def ping(host):
     return response == 0
 
 
-def build_box_lines(msg, indent=1, width=None, title=None):
-    """Return a list of box lines (strings without trailing newline)."""
-    lines = msg.split("\n")
-    space = " " * indent
-
-    # Determine the effective width
-    if width is None:
-        content_width = max(map(len, lines))
-        title_width = len(title) if title else 0
-        width = max(content_width, title_width)
-
-    result = []
-    result.append(f"╔{'═' * (width + indent * 2)}╗")
-    if title:
-        result.append(f"║{space}{title:<{width}}{space}║")
-        result.append(f"║{space}{'-' * width}{space}║")  # Dashes span full width now
-    result.extend(f"║{space}{line:<{width}}{space}║" for line in lines)
-    result.append(f"╚{'═' * (width + indent * 2)}╝")
-    return result
-
-
-def print_boxes_side_by_side(*messages, indent=1, gap=2, titles=None):
-    """Print multiple message boxes horizontally next to each other with optional titles."""
-    boxes = []
-    for i, msg in enumerate(messages):
-        title = titles[i] if titles and i < len(titles) else None
-        boxes.append(build_box_lines(msg, indent=indent, title=title))
-
-    max_height = max(len(b) for b in boxes)
-    separator = " " * gap
-    for i in range(max_height):
-        row_parts = []
-        for b in boxes:
-            if i < len(b):
-                row_parts.append(b[i])
-            else:
-                # Pad with spaces matching the box's width
-                row_parts.append(" " * len(b[0]))
-        print(separator.join(row_parts))
-
-
 def scan_port(target, port, timeout, grab=False):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
@@ -170,8 +166,18 @@ def scan_port(target, port, timeout, grab=False):
 
         if grab:
             try:
-                sock.settimeout(5.0)
-                banner = sock.recv(1024).decode("utf-8", errors="ignore").strip()
+                sock.settimeout(1.0)
+                raw = sock.recv(1024)
+                banner = raw.decode("utf-8", errors="ignore")
+
+                # Strip control chars in one line
+                import re
+
+                banner = re.sub(
+                    r"[\x00-\x1f\x7f-\x9f]", "", banner
+                )  # ASCII control chars
+                banner = banner.replace("\n", " ").replace("\r", "")
+                banner = " ".join(banner.split()).strip()
 
                 if not banner:
                     banner = "(no response)"
@@ -204,9 +210,11 @@ if __name__ == "__main__":
         open_ports = []
 
         port_list = parse_ports(args.ports)
+        port_string = ""
+        banner_string = ""
+        status_string = ""
         total_ports = len(port_list)
         ip_lookup = batch_ip_lookup([actual_ip])[0]
-
         with ThreadPoolExecutor(max_workers=args.threads) as executor:
             future_to_port = {
                 executor.submit(
@@ -216,30 +224,40 @@ if __name__ == "__main__":
             }
             for future in as_completed(future_to_port):
                 port, status, banner = future.result()
-
+                end = time.time()
+                length = end - start
                 if status == "OPEN":
                     if banner:
-                        max_banner_width = 60
+                        max_banner_width = (
+                            shutil.get_terminal_size().columns - 30
+                        )  # Leave room for borders
                         banner_short = (
                             banner[:max_banner_width] + "..."
                             if len(banner) > max_banner_width
                             else banner
                         )
-                        print_boxes_side_by_side(
-                            f"{port}/tcp",
-                            "OPEN",
-                            banner_short,
-                            titles=["Port", "Status", "Banner"],
-                        )
+                        port_string += f"{port}\n"
+                        status_string += "OPEN\n"
+                        banner_string += f"{banner_short}\n"
 
                     else:
-                        print_boxes_side_by_side(
-                            f"{port}/tcp",
-                            "OPEN",
-                            titles=["Port", "Status"],
-                        )
-
+                        port_string += f"{port}\n"
+                        status_string += "OPEN\n"
                     open_ports.append([port, status, banner])
+
+        if args.grab:
+            print_boxes_side_by_side(
+                port_string,
+                status_string,
+                banner_string,
+                titles=["Port", "Status", "Banner"],
+            )
+        else:
+            print_boxes_side_by_side(
+                port_string,
+                status_string,
+                titles=["Port", "Status"],
+            )
 
         end = time.time()
         length = end - start
@@ -254,27 +272,32 @@ if __name__ == "__main__":
                 "Actual IP",
             ],
         )
-        print()
+        if ip_lookup["status"] != "fail":
+            print_boxes_side_by_side(
+                ip_lookup["country"],
+                ip_lookup["region"],
+                ip_lookup["city"],
+                titles=["Country", "Region", "City"],
+            )
+
         print_boxes_side_by_side(
-            ip_lookup["country"],
-            ip_lookup["region"],
-            ip_lookup["city"],
-            titles=["Country", "Region", "City"],
+            str(len(open_ports)),
+            f"{str(round(length, 2))} seconds",
+            titles=["Open ports found:", "Took:"],
         )
-        print(f"\n[✓] Scan complete: {len(open_ports)} open ports found")
-        print(f"Took: {round(length, 2)} seconds")
 
         # export file here
         if args.json:
             data = {
                 "target": args.target,
+                "ports": args.ports,
                 "actual_ip": actual_ip,
                 "ip_lookup": ip_lookup,
                 "open_ports": open_ports,
             }
 
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            with open(f"netscan_{args.target}_{timestamp}.json", "w") as f:
+            with open(f"boxscan-{args.target}_{timestamp}.json", "w") as f:
                 json.dump(data, f)
 
     except KeyboardInterrupt:
